@@ -40,6 +40,10 @@ const Editor = function Editor(options = {}) {
   }
 
   const toggleState = function toggleState() {
+    // SKA: The button is disabled if the user has no layer to edit
+    if (!editHandler) {
+      return;
+    }
     const detail = {
       name: 'editor',
       active: editorButton.getState() === 'initial'
@@ -70,16 +74,26 @@ const Editor = function Editor(options = {}) {
     toolbarVisible = false;
   };
 
+  // SKA: The API methods below do nothing if the user has no layer to edit (no handler/toolbar created)
   async function createFeature(layerName, geometry = null) {
+    if (!editHandler) {
+      return undefined;
+    }
     const feature = await editHandler.createFeature(layerName, geometry);
     return feature;
   }
 
   async function deleteFeature(featureId, layerName) {
+    if (!editHandler) {
+      return;
+    }
     await editHandler.deleteFeature(featureId, layerName);
   }
 
   function editFeatureAttributes(featureId, layerName) {
+    if (!editHandler) {
+      return;
+    }
     editHandler.editAttributesDialog(featureId, layerName);
   }
 
@@ -106,9 +120,19 @@ const Editor = function Editor(options = {}) {
     onAdd(evt) {
       viewer = evt.target;
       target = `${viewer.getMain().getMapTools().getId()}`;
-      const editableLayers = viewer.getLayersByProperty('editable', true, true);
+      // SKA: Skip secure layers (padlock in legend, not in GetCapabilities for this user)
+      const editableLayers = viewer.getLayersByProperty('editable', true, true)
+        .filter(l => !viewer.getLayer(l).get('secure'));
       const editableFeatureLayers = editableLayers.filter(l => !viewer.getLayer(l).get('isTable'));
-      const currentLayer = options.defaultLayer || editableLayers[0];
+      // SKA: Keep the button but disable it if the user has no layer to edit, as the toolbar and handler require a layer
+      if (editableFeatureLayers.length === 0) {
+        editorButton.setState('disabled');
+        this.addComponent(editorButton);
+        this.render();
+        return;
+      }
+      // SKA: defaultLayer may be secure for this user, then fall back to the first layer available
+      const currentLayer = editableFeatureLayers.includes(options.defaultLayer) ? options.defaultLayer : editableFeatureLayers[0];
       const toolbarOptions = Object.assign({}, options, {
         autoSave,
         currentLayer,
@@ -222,6 +246,11 @@ const Editor = function Editor(options = {}) {
       const htmlString = editorButton.render();
       const el = dom.html(htmlString);
       document.getElementById(target).appendChild(el);
+      // SKA: No toolbar if the user has no layer to edit
+      if (!editorToolbar) {
+        this.dispatch('render');
+        return;
+      }
       // Toolbar injects itself to DOM, so no need to handle return value
       editorToolbar.render();
       this.dispatch('render');
@@ -234,6 +263,10 @@ const Editor = function Editor(options = {}) {
     editFeatureAttributes,
     deleteFeature,
     changeActiveLayer: (layerName) => {
+      // SKA: No toolbar if the user has no layer to edit
+      if (!editorToolbar) {
+        return;
+      }
       // Only need to actually change layer if editor is active. Otherwise state is just set in toolbar and will
       // activate set layer when toggled visible
       if (isVisible) {

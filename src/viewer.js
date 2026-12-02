@@ -332,6 +332,11 @@ const Viewer = function Viewer(targetOption, options = {}) {
   const mergeSecuredLayer = (layerlist, capabilitiesLayers) => {
     if (capabilitiesLayers && Object.keys(capabilitiesLayers).length > 0) {
       return layerlist.map(layer => {
+        // SKA: A group layer is secure (padlock) if any of its sublayers is secure
+        if (layer.type === 'GROUP' && Array.isArray(layer.layers)) {
+          const layers = mergeSecuredLayer(layer.layers, capabilitiesLayers);
+          return { ...layer, layers, secure: layers.some(l => l.secure) };
+        }
         let secure;
         let layername = layer.name;
         // remove workspace if syntax is workspace:layername
